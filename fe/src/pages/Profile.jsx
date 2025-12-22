@@ -26,31 +26,16 @@ const Profile = () => {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [postsLoading, setPostsLoading] = useState(true);
-  const [friendsCount, setFriendsCount] = useState(0);
-
-  // Determine which user ID to fetch
-  const targetUserId = userId || currentUser?.id;
-  const isOwnProfile = !userId || parseInt(userId) === currentUser?.id;
-
-  useEffect(() => {
-    const fetchFriends = async () => {
-      if (!targetUserId) return;
-      try {
-        const res = await axiosClient.get(`/friendships/list?userId=${targetUserId}`);
-        if (res && res.friends) {
-            setFriendsCount(res.friends.length);
-        }
-      } catch (error) {
-        console.error("Failed to fetch friends", error);
-      }
-    };
-    fetchFriends();
-  }, [targetUserId]);
+  const [friendshipStatus, setFriendshipStatus] = useState(null);
 
   // Edit Profile State
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
   const [form] = Form.useForm();
   const [uploading, setUploading] = useState(false);
+
+  // Determine which user ID to fetch
+  const targetUserId = userId || currentUser?.id;
+  const isOwnProfile = !userId || parseInt(userId) === currentUser?.id;
 
   useEffect(() => {
     const fetchProfile = async () => {
@@ -69,6 +54,48 @@ const Profile = () => {
              res = await axiosClient.get(`/users/${targetUserId}`);
              // res.profile and res.user (added in backend)
              setProfileUser({ ...res.user, ...res.profile });
+             
+             // Check friendship status
+             // We need an endpoint to check status or get it from user details
+             // For now, let's assume we can get it from a list or separate call
+             // Or maybe the backend should return it with user profile?
+             // Let's try to fetch friend list to check
+             const friendsRes = await axiosClient.get('/friendships/list');
+             const isFriend = friendsRes.friends.some(f => f.friend_id === parseInt(targetUserId));
+             if (isFriend) {
+                 setFriendshipStatus('accepted');
+             } else {
+                 // Check pending
+                 // We need to check if we sent a request OR if we received a request
+                 // Currently /friendships/pending only returns received requests
+                 // We need a way to check sent requests too, or a general "check status" API
+                 // For now, let's try to check if we received one
+                 const pendingRes = await axiosClient.get('/friendships/pending');
+                 const hasReceivedRequest = pendingRes.requests.some(r => r.senderId === parseInt(targetUserId));
+                 
+                 if (hasReceivedRequest) {
+                     setFriendshipStatus('received');
+                 } else {
+                     // Check if we sent a request (this is missing in current API, but let's assume 'unknown' for now)
+                     // Ideally we should have an API: GET /friendships/status/:userId
+                     // Let's implement a quick check on frontend by calling a new API or just assuming unknown
+                     // If we just sent it in this session, it might be in state, but on refresh it's lost.
+                     // Let's add a check status API call if possible, or just leave as unknown
+                     
+                     // Temporary: Check if we can get status from user search (which returns friendship status)
+                     try {
+                        const searchRes = await axiosClient.get(`/users/search?q=${res.user.username}`);
+                        const foundUser = searchRes.users.find(u => u.id === parseInt(targetUserId));
+                        if (foundUser && foundUser.friendship) {
+                            setFriendshipStatus(foundUser.friendship.status);
+                        } else {
+                            setFriendshipStatus('unknown');
+                        }
+                     } catch (e) {
+                        setFriendshipStatus('unknown');
+                     }
+                 }
+             }
         }
       } catch (error) {
         console.error("Failed to fetch profile", error);
@@ -107,6 +134,57 @@ const Profile = () => {
       console.error("Failed to start conversation", error);
       message.error("Failed to start conversation");
     }
+  };
+
+  const handleUnfriend = async () => {
+    Modal.confirm({
+      title: 'Unfriend',
+      content: `Are you sure you want to unfriend ${profileUser.fullname || profileUser.username}?`,
+      okText: 'Unfriend',
+      okType: 'danger',
+      cancelText: 'Cancel',
+      onOk: async () => {
+        try {
+          await axiosClient.post('/friendships/unfriend', { friend_id: targetUserId });
+          message.success('Unfriended successfully');
+          setFriendshipStatus('unknown');
+        } catch (error) {
+          console.error("Failed to unfriend", error);
+          message.error("Failed to unfriend");
+        }
+      }
+    });
+  };
+
+  const handleCancelRequest = async () => {
+    Modal.confirm({
+      title: 'Cancel Request',
+      content: 'Are you sure you want to cancel the friend request?',
+      okText: 'Cancel Request',
+      okType: 'danger',
+      cancelText: 'Keep Request',
+      onOk: async () => {
+        try {
+          await axiosClient.post('/friendships/unfriend', { friend_id: targetUserId });
+          message.success('Request cancelled');
+          setFriendshipStatus('unknown');
+        } catch (error) {
+          console.error("Failed to cancel request", error);
+          message.error("Failed to cancel request");
+        }
+      }
+    });
+  };
+
+  const handleFollow = async () => {
+      try {
+          await axiosClient.post('/friendships/send', { friend_id: targetUserId });
+          message.success('Friend request sent');
+          setFriendshipStatus('pending');
+      } catch (error) {
+          console.error("Failed to send request", error);
+          message.error("Failed to send request");
+      }
   };
 
   const handleDeletePost = (postId) => {
@@ -160,15 +238,31 @@ const Profile = () => {
       setProfileUser({ ...profileUser, avatar_url: res.profile.avatar_url });
       // Update global user context
       if (currentUser) {
-          const updatedUser = { ...currentUser, avatar_url: res.profile.avatar_url };
+          const updatedUser = { ...currentUser, avatar_url: res.profile?.avatar_url || res.image_url };
           setUser(updatedUser);
           localStorage.setItem('user', JSON.stringify(updatedUser));
       }
-      onSuccess(res.body);
+      onSuccess(res);
       message.success('Avatar updated successfully');
     } catch (err) {
       onError(err);
       message.error('Failed to upload avatar');
+    }
+  };
+
+  const customCoverRequest = async ({ file, onSuccess, onError }) => {
+    const formData = new FormData();
+    formData.append('image', file);
+    try {
+      const res = await axiosClient.post('/users/cover', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      setProfileUser({ ...profileUser, cover_url: res.image_url });
+      onSuccess(res);
+      message.success('Cover photo updated successfully');
+    } catch (err) {
+      onError(err);
+      message.error('Failed to upload cover photo');
     }
   };
 
@@ -226,6 +320,11 @@ const Profile = () => {
         </div>
       ),
     },
+    {
+      key: '3',
+      label: <span style={{ padding: '0 20px' }}>Likes</span>,
+      children: <div style={{ padding: '20px', textAlign: 'center' }}>Liked posts coming soon</div>,
+    },
   ];
 
   return (
@@ -242,6 +341,20 @@ const Profile = () => {
             alt="Cover" 
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
           />
+          {isOwnProfile && (
+            <Upload
+              customRequest={customCoverRequest}
+              showUploadList={false}
+              onChange={handleAvatarChange}
+            >
+              <Button 
+                icon={<EditOutlined />} 
+                style={{ position: 'absolute', bottom: 16, right: 16, zIndex: 1 }}
+              >
+                Edit Cover
+              </Button>
+            </Upload>
+          )}
         </div>
 
         <div style={{ padding: '0 24px 24px 24px', position: 'relative' }}>
@@ -280,7 +393,15 @@ const Profile = () => {
                 <Button icon={<EditOutlined />} onClick={handleEditProfile}>Edit Profile</Button>
             ) : (
                 <div style={{ display: 'flex', gap: '10px' }}>
-                    <Button type="primary" style={{ backgroundColor: '#8b5cf6', borderColor: '#8b5cf6' }}>Follow</Button>
+                    {friendshipStatus === 'accepted' ? (
+                        <Button danger onClick={handleUnfriend}>Unfriend</Button>
+                    ) : friendshipStatus === 'pending' ? (
+                        <Button onClick={handleCancelRequest}>Request Sent</Button>
+                    ) : friendshipStatus === 'received' ? (
+                         <Button type="primary" onClick={() => navigate('/notifications')}>Respond</Button>
+                    ) : (
+                        <Button type="primary" style={{ backgroundColor: '#8b5cf6', borderColor: '#8b5cf6' }} onClick={handleFollow}>Add Friend</Button>
+                    )}
                     <Button icon={<MessageOutlined />} onClick={handleMessage}>Message</Button>
                 </div>
             )}
@@ -296,7 +417,8 @@ const Profile = () => {
 
           <div style={{ display: 'flex', gap: '24px' }}>
             <Text strong>{posts.length} <Text type="secondary" style={{ fontWeight: 'normal' }}>Posts</Text></Text>
-            <Text strong>{friendsCount} <Text type="secondary" style={{ fontWeight: 'normal' }}>Friends</Text></Text>
+            <Text strong>0 <Text type="secondary" style={{ fontWeight: 'normal' }}>Followers</Text></Text>
+            <Text strong>0 <Text type="secondary" style={{ fontWeight: 'normal' }}>Following</Text></Text>
           </div>
         </div>
       </Card>

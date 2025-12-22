@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Input, Card, Button, Avatar, Row, Col, Typography, message } from 'antd';
-import { SearchOutlined, EnvironmentOutlined, MessageOutlined, PlusOutlined, CheckOutlined } from '@ant-design/icons';
+import { Input, Card, Button, Avatar, Row, Col, Typography, message, Modal } from 'antd';
+import { SearchOutlined, EnvironmentOutlined, MessageOutlined, PlusOutlined, CheckOutlined, UserDeleteOutlined } from '@ant-design/icons';
+import { Link, useNavigate } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 
 const { Title, Text, Paragraph } = Typography;
@@ -9,6 +10,7 @@ const Discover = () => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const navigate = useNavigate();
 
   const fetchUsers = async (query = '') => {
     setLoading(true);
@@ -47,6 +49,25 @@ const Discover = () => {
     }
   };
 
+  const handleUnfriend = async (userId) => {
+    Modal.confirm({
+      title: 'Unfriend',
+      content: 'Are you sure you want to unfriend this user?',
+      okText: 'Unfriend',
+      okType: 'danger',
+      cancelText: 'Cancel',
+      onOk: async () => {
+        try {
+          await axiosClient.post('/friendships/unfriend', { friend_id: userId });
+          message.success('Unfriended successfully');
+          fetchUsers(searchTerm);
+        } catch (error) {
+          message.error('Failed to unfriend');
+        }
+      }
+    });
+  };
+
   return (
     <div>
       <div style={{ marginBottom: '32px' }}>
@@ -77,6 +98,7 @@ const Discover = () => {
               hoverable 
               style={{ borderRadius: '12px', textAlign: 'center' }}
               bodyStyle={{ padding: '24px' }}
+              onClick={() => navigate(`/profile/${user.id}`)}
             >
               <Avatar 
                 size={80} 
@@ -104,15 +126,17 @@ const Discover = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '12px' }}>
+              <div style={{ display: 'flex', gap: '12px' }} onClick={e => e.stopPropagation()}>
                 {user.friendship?.status === 'accepted' ? (
                   <Button 
                     type="default" 
                     block 
-                    icon={<CheckOutlined />}
-                    style={{ borderRadius: '6px', height: '40px', color: '#52c41a', borderColor: '#52c41a' }}
+                    icon={<UserDeleteOutlined />}
+                    danger
+                    style={{ borderRadius: '6px', height: '40px' }}
+                    onClick={() => handleUnfriend(user.id)}
                   >
-                    Friend
+                    Unfriend
                   </Button>
                 ) : user.friendship?.status === 'pending' ? (
                   <Button 

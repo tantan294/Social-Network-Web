@@ -113,15 +113,38 @@ const respondRequest = async (req, res) => {
   }
 };
 
+const unfriend = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { friend_id } = req.body;
+    
+    if (!friend_id) return res.status(400).json({ message: 'Thiếu friend_id' });
+
+    const deleted = await Friendship.destroy({
+      where: {
+        [Op.or]: [
+          { user_id: userId, friend_id: friend_id },
+          { user_id: friend_id, friend_id: userId }
+        ]
+      }
+    });
+
+    if (deleted) {
+      res.json({ message: 'Đã hủy kết bạn' });
+    } else {
+      res.status(404).json({ message: 'Không tìm thấy quan hệ bạn bè' });
+    }
+  } catch (err) {
+    res.status(500).json({ message: 'Lỗi hủy kết bạn', error: err.message });
+  }
+};
+
 const listFriends = async (req, res) => {
   try {
-    let userId = req.user?.id || req.user?.dataValues?.id;
-    if (req.query.userId) {
-      userId = req.query.userId;
-    }
+    const userId = req.user?.id || req.user?.dataValues?.id;
     
     if (!userId) {
-      console.error('[listFriends] No userId found');
+      console.error('[listFriends] No userId found in req.user:', req.user);
       return res.status(400).json({ message: 'Invalid user' });
     }
     
@@ -207,4 +230,4 @@ const listPendingRequests = async (req, res) => {
   }
 };
 
-module.exports = { sendRequest, respondRequest, listFriends, listPendingRequests };
+module.exports = { sendRequest, respondRequest, listFriends, listPendingRequests, unfriend };
