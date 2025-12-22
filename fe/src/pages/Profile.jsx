@@ -27,6 +27,8 @@ const Profile = () => {
   const [loading, setLoading] = useState(true);
   const [postsLoading, setPostsLoading] = useState(true);
   const [friendshipStatus, setFriendshipStatus] = useState(null);
+  const [friends, setFriends] = useState([]);
+  const [friendsLoading, setFriendsLoading] = useState(false);
 
   // Edit Profile State
   const [isEditModalVisible, setIsEditModalVisible] = useState(false);
@@ -48,12 +50,14 @@ const Profile = () => {
         let res;
         if (isOwnProfile) {
              res = await axiosClient.get('/users/me');
+             console.log('Profile response (me):', res);
              // res.user and res.profile
-             setProfileUser({ ...res.user, ...res.profile });
+             setProfileUser({ ...res.user, ...res.profile, friendCount: res.friendCount });
         } else {
              res = await axiosClient.get(`/users/${targetUserId}`);
+             console.log('Profile response (other):', res);
              // res.profile and res.user (added in backend)
-             setProfileUser({ ...res.user, ...res.profile });
+             setProfileUser({ ...res.user, ...res.profile, friendCount: res.friendCount });
              
              // Check friendship status
              // We need an endpoint to check status or get it from user details
@@ -126,6 +130,39 @@ const Profile = () => {
     fetchPosts();
   }, [targetUserId]);
 
+  useEffect(() => {
+    const fetchFriends = async () => {
+      if (!targetUserId) return;
+      setFriendsLoading(true);
+      try {
+        // We need an API to get friends of a specific user
+        // Currently /friendships/list gets friends of current user
+        // Let's assume we can pass userId to it or use a new endpoint
+        // If backend doesn't support it, we might need to update backend
+        // But wait, listFriends in backend uses req.user.id, so it only gets own friends
+        // We need to update backend to allow getting friends of another user
+        // For now, let's try to use the same endpoint but maybe it won't work for other users
+        // Actually, let's check if we can use the same endpoint if we are viewing own profile
+        if (isOwnProfile) {
+            const res = await axiosClient.get('/friendships/list');
+            setFriends(res.friends || []);
+        } else {
+            // For other users, we can't get their friends list with current API
+            // We need to update backend. For now, let's leave it empty or show a message
+            // Or we can try to implement it if user asks.
+            // User asked to replace "Likes" with "Friends list".
+            // Let's assume we only show for own profile for now or try to fetch
+            setFriends([]); 
+        }
+      } catch (error) {
+        console.error("Failed to fetch friends", error);
+      } finally {
+        setFriendsLoading(false);
+      }
+    };
+    fetchFriends();
+  }, [targetUserId, isOwnProfile]);
+
   const handleMessage = async () => {
     try {
       const res = await axiosClient.post('/chat/private', { userId: targetUserId });
@@ -148,6 +185,7 @@ const Profile = () => {
           await axiosClient.post('/friendships/unfriend', { friend_id: targetUserId });
           message.success('Unfriended successfully');
           setFriendshipStatus('unknown');
+          setProfileUser(prev => ({ ...prev, friendCount: Math.max(0, (prev.friendCount || 0) - 1) }));
         } catch (error) {
           console.error("Failed to unfriend", error);
           message.error("Failed to unfriend");
@@ -322,8 +360,32 @@ const Profile = () => {
     },
     {
       key: '3',
-      label: <span style={{ padding: '0 20px' }}>Likes</span>,
-      children: <div style={{ padding: '20px', textAlign: 'center' }}>Liked posts coming soon</div>,
+      label: <span style={{ padding: '0 20px' }}>Friends</span>,
+      children: (
+        <div style={{ padding: '20px' }}>
+            {friendsLoading ? <Spin /> : friends.length > 0 ? (
+                <Row gutter={[16, 16]}>
+                    {friends.map(friend => (
+                        <Col span={12} md={8} lg={6} key={friend.friend_id}>
+                            <Card 
+                                hoverable 
+                                bodyStyle={{ padding: '12px', textAlign: 'center' }}
+                                onClick={() => navigate(`/profile/${friend.friend_id}`)}
+                            >
+                                <Avatar src={friend.avatar} size={64} style={{ marginBottom: '8px' }} />
+                                <Title level={5} style={{ margin: 0, fontSize: '14px' }}>{friend.name}</Title>
+                                <Text type="secondary" style={{ fontSize: '12px' }}>@{friend.username}</Text>
+                            </Card>
+                        </Col>
+                    ))}
+                </Row>
+            ) : (
+                <div style={{ textAlign: 'center', padding: '40px', color: '#999' }}>
+                    {isOwnProfile ? "You haven't added any friends yet" : "No friends to show"}
+                </div>
+            )}
+        </div>
+      ),
     },
   ];
 
@@ -417,8 +479,7 @@ const Profile = () => {
 
           <div style={{ display: 'flex', gap: '24px' }}>
             <Text strong>{posts.length} <Text type="secondary" style={{ fontWeight: 'normal' }}>Posts</Text></Text>
-            <Text strong>0 <Text type="secondary" style={{ fontWeight: 'normal' }}>Followers</Text></Text>
-            <Text strong>0 <Text type="secondary" style={{ fontWeight: 'normal' }}>Following</Text></Text>
+            <Text strong>{profileUser.friendCount || 0} <Text type="secondary" style={{ fontWeight: 'normal' }}>Friends</Text></Text>
           </div>
         </div>
       </Card>

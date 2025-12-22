@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const auth = require('../middlewares/auth');
-const { sendRequest, respondRequest, listFriends, listPendingRequests } = require('../controllers/friendshipController');
+const { sendRequest, respondRequest, listFriends, listPendingRequests, unfriend } = require('../controllers/friendshipController');
 
 // Test route (không cần auth)
 router.get('/test', (req, res) => {
@@ -10,6 +10,7 @@ router.get('/test', (req, res) => {
 
 router.post('/send', auth, sendRequest);
 router.post('/respond', auth, respondRequest);
+router.post('/unfriend', auth, unfriend);
 router.get('/list', auth, listFriends);
 router.get('/pending', auth, listPendingRequests);
 

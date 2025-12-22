@@ -129,10 +129,27 @@ const unfriend = async (req, res) => {
       }
     });
 
+    // Xóa thông báo kết bạn liên quan (nếu có)
+    try {
+      await Notification.destroy({
+        where: {
+          type: 'friend_request',
+          [Op.or]: [
+            { sender_id: userId, receiver_id: friend_id },
+            { sender_id: friend_id, receiver_id: userId }
+          ]
+        }
+      });
+    } catch (notifError) {
+      console.error('Error deleting notifications:', notifError);
+    }
+
     if (deleted) {
       res.json({ message: 'Đã hủy kết bạn' });
     } else {
-      res.status(404).json({ message: 'Không tìm thấy quan hệ bạn bè' });
+      // Trả về 200 ngay cả khi không tìm thấy record để đảm bảo tính idempotent
+      // Frontend sẽ nhận được success và cập nhật UI
+      res.json({ message: 'Đã hủy kết bạn' });
     }
   } catch (err) {
     res.status(500).json({ message: 'Lỗi hủy kết bạn', error: err.message });

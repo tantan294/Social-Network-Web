@@ -7,7 +7,18 @@ const { Op } = require('sequelize');
 const getMyProfile = async (req, res) => {
   const user = req.user;
   const profile = await Profile.findOne({ where: { user_id: user.id } });
-  res.json({ user: { id: user.id, username: user.username, email: user.email, status: user.status }, profile });
+  
+  const friendCount = await Friendship.count({
+    where: {
+      status: 'accepted',
+      [Op.or]: [
+        { user_id: user.id },
+        { friend_id: user.id }
+      ]
+    }
+  });
+
+  res.json({ user: { id: user.id, username: user.username, email: user.email, status: user.status }, profile, friendCount });
 };
 
 const getProfileById = async (req, res) => {
@@ -20,10 +31,21 @@ const getProfileById = async (req, res) => {
     if (!profile) {
       return res.status(404).json({ message: 'Không tìm thấy người dùng' });
     }
+
+    const friendCount = await Friendship.count({
+      where: {
+        status: 'accepted',
+        [Op.or]: [
+          { user_id: userId },
+          { friend_id: userId }
+        ]
+      }
+    });
+
     // Flatten the structure slightly for the frontend or just return as is
     // The frontend expects profile fields at top level or inside profile object
     // Let's return { profile, user: profile.User }
-    res.json({ profile, user: profile.User });
+    res.json({ profile, user: profile.User, friendCount });
   } catch (err) {
     res.status(500).json({ message: 'Lỗi lấy thông tin', error: err.message });
   }
